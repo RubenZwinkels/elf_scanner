@@ -4,11 +4,14 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"rzwinkels/elf_scanner/heuristics"
 	"rzwinkels/elf_scanner/logger"
+	"rzwinkels/elf_scanner/report"
 	"rzwinkels/elf_scanner/scoring"
+	"rzwinkels/elf_scanner/structs"
 	"rzwinkels/elf_scanner/utils"
 )
 
@@ -17,6 +20,7 @@ func main() {
 	inputPath := flag.String("path", "", "path to a file or directory")
 	logLevel := flag.String("log-level", "info", "minimum log level: info, warning, or critical")
 	scoringConfigPath := flag.String("scoring-config", "scoring/config.json", "path to the scoring JSON configuration")
+	csvPath := flag.String("csv", "results.csv", "path to CSV output")
 
 	flag.Parse()
 
@@ -30,7 +34,7 @@ func main() {
 
 	if *inputPath == "" {
 		log.Critical("missing required -path flag")
-		log.Critical("usage: elf_scanner -path ./path/to/file-or-directory")
+		log.Critical("usage: elf_scanner -path ./path/to/file-or-directory [-scoring-config scoring/config.json] [-csv results.csv]")
 		os.Exit(2)
 	}
 
@@ -38,6 +42,17 @@ func main() {
 	if err != nil {
 		log.Critical("failed to load scoring config: %v", err)
 		os.Exit(1)
+	}
+
+	inputAbs, err := filepath.Abs(*inputPath)
+	if err != nil {
+		log.Critical("failed to resolve input path: %v", err)
+		os.Exit(2)
+	}
+	csvAbs, err := filepath.Abs(*csvPath)
+	if err != nil || inputAbs == csvAbs {
+		log.Critical("CSV output must differ from the input path")
+		os.Exit(2)
 	}
 
 	log.Info("scanning %s", *inputPath)
@@ -49,28 +64,65 @@ func main() {
 	log.Info("found %d ELF binaries", len(binaries))
 
 	for _, binary := range binaries {
+		binaryAbs, err := filepath.Abs(binary.Path)
+		if err == nil && binaryAbs == csvAbs {
+			log.Critical("CSV output must not overwrite a scanned ELF")
+			os.Exit(2)
+		}
+	}
+
+	output, err := report.NewCSVWriter(*csvPath)
+	if err != nil {
+		log.Critical("failed to create CSV output: %v", err)
+		os.Exit(1)
+	}
+
+	for _, binary := range binaries {
 		binary.Print(log)
 
-		results, err := heuristics.EvaluateELFHeuristics(binary)
-		if err != nil {
-			log.Warning("failed to evaluate heuristics for %s: %v", binary.Path, err)
+		results, scanErr := heuristics.EvaluateELFHeuristics(binary)
+		if scanErr != nil {
+			log.Warning("failed to analyze %s: %v", binary.Path, scanErr)
+			if err := output.Write(binary, results, structs.Result{}, scanErr); err != nil {
+				output.Close()
+				log.Critical("failed to write CSV: %v", err)
+				os.Exit(1)
+			}
+			log.Println()
 			continue
 		}
-		results.Print(log)
 
+		results.Print(log)
 		score, err := scoring.Score(results, scoringConfig)
 		if err != nil {
-			log.Critical("failed to score heuristics for %s: %v", binary.Path, err)
+			log.Warning("failed to score heuristics for %s: %v", binary.Path, err)
+			if err := output.Write(binary, results, structs.Result{}, err); err != nil {
+				output.Close()
+				log.Critical("failed to write CSV: %v", err)
+				os.Exit(1)
+			}
+			log.Println()
 			continue
 		}
-		log.Warning("Final score for %s: %.2f/%.2f", score.Name, score.Score, score.MaxScore)
+
+		log.Warning("final score for %s: %.2f/%.2f", score.Name, score.Score, score.MaxScore)
+		if err := output.Write(binary, results, score, nil); err != nil {
+			output.Close()
+			log.Critical("failed to write CSV: %v", err)
+			os.Exit(1)
+		}
 
 		log.Println()
 	}
 
+	if err := output.Close(); err != nil {
+		log.Critical("failed to close CSV output: %v", err)
+		os.Exit(1)
+	}
+
 	duration := time.Since(startTime)
-	log.Info("Scanned %d ELFs in %s", len(binaries), duration)
+	log.Info("scanned %d ELFs in %s; CSV: %s", len(binaries), duration, *csvPath)
 	if len(binaries) > 0 {
-		log.Info("Average time per ELF: %s", duration/time.Duration(len(binaries)))
+		log.Info("average time per ELF: %s", duration/time.Duration(len(binaries)))
 	}
 }
