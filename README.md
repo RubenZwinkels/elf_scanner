@@ -14,11 +14,25 @@ Scans ands scores ELF's on a posibility of being malware.
 - [ ] Suspicious dynamic strings
 - [x] Suspicious statically identified syscalls
 
+# Requirements
+
+To add cross-architecture support, download binutils per architecture
+On ubuntu, this can be done using 
+
+```bash
+```bash
+sudo apt install \
+  binutils-arm-linux-gnueabihf \
+  binutils-mips-linux-gnu \
+  binutils-powerpc-linux-gnu \
+  binutils-sh4-linux-gnu \
+  binutils-aarch64-linux-gnu
+```
+
 # Usage
 
 Run with:
 
-```bash
 go run . -path ./path/to/file-or-directory
 ```
 
