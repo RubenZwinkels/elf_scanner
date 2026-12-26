@@ -16,13 +16,58 @@ import (
 )
 
 func main() {
-	startTime := time.Now()
-	inputPath := flag.String("path", "", "path to a file or directory")
-	logLevel := flag.String("log-level", "info", "minimum log level: info, warning, or critical")
-	scoringConfigPath := flag.String("scoring-config", "scoring/config.json", "path to the scoring JSON configuration")
-	csvPath := flag.String("csv", "results.csv", "path to CSV output")
+	var scan, genConfig bool
+	args := make([]string, 0, len(os.Args)-1)
+	for _, arg := range os.Args[1:] {
+		switch arg {
+		case "--scan", "-scan":
+			scan = true
+		case "--gen-config", "-gen-config":
+			genConfig = true
+		default:
+			args = append(args, arg)
+		}
+	}
+	if scan && genConfig {
+		fmt.Fprintln(os.Stderr, "choose either --scan or --gen-config")
+		os.Exit(2)
+	}
+	if genConfig {
+		generateConfig(args)
+		return
+	}
+	runScan(args) // No mode flag keeps the original -path usage working.
+}
 
-	flag.Parse()
+func generateConfig(args []string) {
+	flags := flag.NewFlagSet("gen-config", flag.ExitOnError)
+	results := flags.String("results", "", "scanner results CSV")
+	config := flags.String("config", "", "baseline scoring JSON configuration")
+	output := flags.String("config-out", "", "new JSON configuration (must not exist)")
+	flags.Parse(args)
+	if flags.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "unexpected positional arguments:", flags.Args())
+		os.Exit(2)
+	}
+	if err := runGenConfig(*results, *config, *output); err != nil {
+		fmt.Fprintln(os.Stderr, "config generation:", err)
+		os.Exit(1)
+	}
+	fmt.Println("Wrote", *output)
+}
+
+func runScan(args []string) {
+	startTime := time.Now()
+	flags := flag.NewFlagSet("scan", flag.ExitOnError)
+	inputPath := flags.String("path", "", "path to a file or directory")
+	logLevel := flags.String("log-level", "info", "minimum log level: info, warning, or critical")
+	scoringConfigPath := flags.String("scoring-config", "scoring/config.json", "path to the scoring JSON configuration")
+	csvPath := flags.String("csv", "results.csv", "path to CSV output")
+	flags.Parse(args)
+	if flags.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "unexpected positional arguments:", flags.Args())
+		os.Exit(2)
+	}
 
 	level, err := logger.ParseLevel(*logLevel)
 	if err != nil {
@@ -34,7 +79,7 @@ func main() {
 
 	if *inputPath == "" {
 		log.Critical("missing required -path flag")
-		log.Critical("usage: elf_scanner -path ./path/to/file-or-directory [-scoring-config scoring/config.json] [-csv results.csv]")
+		log.Critical("usage: elf_scanner --scan -path ./path/to/file-or-directory [-scoring-config scoring/config.json] [-csv results.csv]")
 		os.Exit(2)
 	}
 
