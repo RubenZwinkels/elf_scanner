@@ -79,7 +79,8 @@ func runScan(args []string) {
 
 	if *inputPath == "" {
 		log.Critical("missing required -path flag")
-		log.Critical("usage: elf_scanner --scan -path ./path/to/file-or-directory [-scoring-config scoring/config.json] [-csv results.csv]")
+		log.Critical("usage: elf_scanner [--scan] -path <file-or-directory> [-scoring-config scoring/config.json] [-csv results.csv] [-log-level info|warning|critical]")
+		log.Critical("   or: elf_scanner --gen-config -results <results.csv> -config <baseline.json> -config-out <candidate.json>")
 		os.Exit(2)
 	}
 
